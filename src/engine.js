@@ -130,8 +130,17 @@ export class Library {
     if (!matchesRule(text, rule)) return { error: ruleDescription(rule) + '，再想一句吧。' };
     return { record };
   }
+  poemCandidates(rule, used = []) {
+    return this.lines.filter(x => matchesRule(x.text, rule) && !used.some(u => u === x.text || x.clauses.some(c => u.includes(c))));
+  }
   poemHints(rule, used = []) {
-    return this.lines.filter(x => matchesRule(x.text, rule) && !used.some(u => u === x.text || x.clauses.some(c => u.includes(c)))).sort((a,b) => Number(a.text.length > 14) - Number(b.text.length > 14)).slice(0, 20);
+    return this.poemCandidates(rule, used).sort((a,b) => Number(a.text.length > 14) - Number(b.text.length > 14)).slice(0, 20);
+  }
+  pickPoemReply(rule, used = [], random = Math.random) {
+    const candidates = this.poemCandidates(rule, used);
+    const singleLines = candidates.filter(x => x.clauses.length === 1);
+    const pool = singleLines.length ? singleLines : candidates;
+    return pool.length ? pool[Math.floor(random() * pool.length)] : null;
   }
 }
 export function matchesRule(text, rule) {

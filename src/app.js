@@ -1,5 +1,9 @@
 import { Library, clean, escapeHTML as e, ruleDescription } from './engine.js';
+import { puzzleModes, createPuzzle, guessPuzzle, revealPuzzle } from './arcade.js';
+import { arcadeHome, puzzleView, puzzleMoves } from './arcade-ui.js';
+import { createSession, finishSession, expireSession, playPoemTurn, archiveSession, restoreSession, ruleNames, playerNames, outcomeNames } from './game.js';
 const paths = {
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
  home:'<path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/>',
  book:'<path d="M12 5C8 2 4 3 2 4v15c4-2 7-1 10 1 3-2 6-3 10-1V4c-4-2-7-1-10 1v15"/>',
  spark:'<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5zM21 2v4M19 4h4"/>',
@@ -16,8 +20,8 @@ const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#detail');
 const fmt = n => n.toLocaleString('en-US');
-const pageNames = { home:'首页', idioms:'成语辞典', reverse:'按意寻词', poems:'诗词雅集', chain:'成语接龙', feihua:'飞花令', favorites:'我的摘抄', about:'关于墨语' };
-let library, page = 'home', homeTab = 'idioms', query = '', dynasty = '', game, currentDetail, favorites = [], toastTimer;
+const pageNames = { home:'首页', idioms:'成语辞典', reverse:'按意寻词', poems:'诗词雅集', chain:'成语接龙', feihua:'飞花令', favorites:'我的摘抄', about:'关于墨语', history:'对战历史', arcade:'字词游乐场', play:'猜词游戏' };
+let library, page = 'home', homeTab = 'idioms', query = '', dynasty = '', game, currentDetail, favorites = [], matchHistory = [], puzzle, dailyPuzzles = {}, arcadeAssets, arcadeLoading, arcadeError, toastTimer;
 const storage = {
  get(key, fallback) { try { return JSON.parse(localStorage.getItem(`moyu:${key}`)) ?? fallback; } catch { return fallback; } },
  set(key, value) { try { localStorage.setItem(`moyu:${key}`, JSON.stringify(value)); } catch { toast('浏览器无法保存记录，本次仍可正常使用。'); } }
@@ -43,7 +47,7 @@ function home() {
  const titles = ['山居秋暝','静夜思','登鹳雀楼','春晓','相思','望岳','望月怀远'];
  const poem = library.poems.find(x=>x.title===titles[dailyIndex % titles.length]) || library.poems[0];
  const verses = (poem.paragraphs[0] || '').match(/[^，。！？]+[，。！？]?/g) || [];
- return `<section class="hero"><div><div class="eyebrow">字里行间 · 与古人相逢</div><h1>一字一世界，<br>一句<em>一乾坤。</em></h1><p>在成语里读懂智慧，在诗词里遇见山河。<br>寻一个恰好的词，赴一场文字的雅集。</p></div><div class="hero-art" aria-hidden="true"><div class="moon"></div><svg class="mountain" viewBox="0 0 400 200" preserveAspectRatio="none"><defs><linearGradient id="mist" x2="0" y2="1"><stop stop-color="#a8b49e" stop-opacity=".38"/><stop offset="1" stop-color="#dfe3d5" stop-opacity=".05"/></linearGradient></defs><path d="M-20 170 40 125 70 141 130 54 156 78 181 48 221 107 256 87 330 147 400 120 420 200H-20" fill="url(#mist)" stroke="none"/><path d="M-20 191 70 150 113 162 166 112 218 146 270 125 333 166 420 148V210H-20" fill="#c1cbb6" opacity=".23" stroke="none"/><path d="m50 165 28-15 34 11 54-48 26 17M141 74l-12 39-24 26" stroke="#b0bca3" opacity=".3" stroke-width="1"/></svg><div class="vertical-poem">山高水长<br>文脉悠远</div><span class="art-stamp">字里乾坤</span></div></section>${searchBox(homeTab,'')}<div class="section-heading"><h2>今日拾句 <small>DAILY INSPIRATION</small></h2><span>日有所读，心有所获</span></div><div class="daily-grid"><article class="daily-card"><div class="card-kicker">${icon('book')} 每日一成语</div>${bookmark('idiom',word.word)}<div class="daily-word">${e(word.word)}</div><div class="pinyin">${e(word.pinyin)}</div><p>${e(word.explanation.slice(0,63))}${word.explanation.length>63?'…':''}</p><button class="text-button card-link" data-action="detail-idiom" data-id="${e(word.word)}">探寻出处 ${icon('arrow')}</button><span class="card-ghost">文</span></article><article class="daily-card poetry"><div class="card-kicker">${icon('scroll')} 每日一首诗</div>${bookmark('poem',poem.id)}<div class="verse">${verses.slice(0,2).map(e).join('<br>')}</div><div class="poem-credit">〔${e(poem.dynasty)}〕${e(poem.author)} ·《${e(poem.title)}》</div><button class="text-button card-link" style="margin-top:18px" data-action="detail-poem" data-id="${poem.id}">读一首好诗 ${icon('arrow')}</button></article></div><div class="section-heading"><h2>以文会友 <small>PLAY WITH WORDS</small></h2><a href="#feihua">让文字，流转起来 ↗</a></div><div class="games-grid"><a href="#chain" class="game-entry"><span class="game-icon">${icon('link')}</span><div><h3>成语接龙</h3><p>首尾相接，妙语连珠。你的词库有多深？</p><div class="tiny-tags"><span>单人练习</span><span>人机对弈</span><span>同音接龙</span></div></div><span class="entry-arrow">↗</span></a><a href="#feihua" class="game-entry"><span class="game-icon">${icon('flower')}</span><div><h3>飞花令</h3><p>拈一字为令，与千年诗意来一场相逢。</p><div class="tiny-tags"><span>六种令式</span><span>限时挑战</span><span>双人雅集</span></div></div><span class="entry-arrow">↗</span></a></div><div class="stats-strip"><span><strong>${fmt(library.idioms.length)}</strong>则成语</span><span><strong>${fmt(library.poems.length)}</strong>首诗词</span><span><strong>每一天</strong>与文字相遇</span></div>`;
+ return `<section class="hero"><div><div class="eyebrow">字里行间 · 与古人相逢</div><h1>一字一世界，<br>一句<em>一乾坤。</em></h1><p>在成语里读懂智慧，在诗词里遇见山河。<br>寻一个恰好的词，赴一场文字的雅集。</p></div><div class="hero-art" aria-hidden="true"><div class="moon"></div><svg class="mountain" viewBox="0 0 400 200" preserveAspectRatio="none"><defs><linearGradient id="mist" x2="0" y2="1"><stop stop-color="#a8b49e" stop-opacity=".38"/><stop offset="1" stop-color="#dfe3d5" stop-opacity=".05"/></linearGradient></defs><path d="M-20 170 40 125 70 141 130 54 156 78 181 48 221 107 256 87 330 147 400 120 420 200H-20" fill="url(#mist)" stroke="none"/><path d="M-20 191 70 150 113 162 166 112 218 146 270 125 333 166 420 148V210H-20" fill="#c1cbb6" opacity=".23" stroke="none"/><path d="m50 165 28-15 34 11 54-48 26 17M141 74l-12 39-24 26" stroke="#b0bca3" opacity=".3" stroke-width="1"/></svg><div class="vertical-poem">山高水长<br>文脉悠远</div><span class="art-stamp">字里乾坤</span></div></section>${searchBox(homeTab,'')}<div class="section-heading"><h2>今日拾句 <small>DAILY INSPIRATION</small></h2><span>日有所读，心有所获</span></div><div class="daily-grid"><article class="daily-card"><div class="card-kicker">${icon('book')} 每日一成语</div>${bookmark('idiom',word.word)}<div class="daily-word">${e(word.word)}</div><div class="pinyin">${e(word.pinyin)}</div><p>${e(word.explanation.slice(0,63))}${word.explanation.length>63?'…':''}</p><button class="text-button card-link" data-action="detail-idiom" data-id="${e(word.word)}">探寻出处 ${icon('arrow')}</button><span class="card-ghost">文</span></article><article class="daily-card poetry"><div class="card-kicker">${icon('scroll')} 每日一首诗</div>${bookmark('poem',poem.id)}<div class="verse">${verses.slice(0,2).map(e).join('<br>')}</div><div class="poem-credit">〔${e(poem.dynasty)}〕${e(poem.author)} ·《${e(poem.title)}》</div><button class="text-button card-link" style="margin-top:18px" data-action="detail-poem" data-id="${poem.id}">读一首好诗 ${icon('arrow')}</button></article></div><div class="section-heading"><h2>以文会友 <small>PLAY WITH WORDS</small></h2><a href="#arcade">字词游乐场 · 7 种猜词玩法 ↗</a></div><div class="games-grid"><a href="#chain" class="game-entry"><span class="game-icon">${icon('link')}</span><div><h3>成语接龙</h3><p>首尾相接，妙语连珠。你的词库有多深？</p><div class="tiny-tags"><span>单人练习</span><span>人机对弈</span><span>同音接龙</span></div></div><span class="entry-arrow">↗</span></a><a href="#feihua" class="game-entry"><span class="game-icon">${icon('flower')}</span><div><h3>飞花令</h3><p>拈一字为令，与千年诗意来一场相逢。</p><div class="tiny-tags"><span>六种令式</span><span>限时挑战</span><span>人机对战</span></div></div><span class="entry-arrow">↗</span></a></div><div class="stats-strip"><span><strong>${fmt(library.idioms.length)}</strong>则成语</span><span><strong>${fmt(library.poems.length)}</strong>首诗词</span><span><strong>每一天</strong>与文字相遇</span></div>`;
 }
 function idiomCard(x, reason='') { return `<button class="result-card" data-action="detail-idiom" data-id="${e(x.word)}"><span class="reason">${reason || '成语辞典'}</span><h3>${e(x.word)}</h3><div class="pinyin">${e(x.pinyin)}</div><p>${e(x.explanation.slice(0,90))}${x.explanation.length>90?'…':''}</p></button>`; }
 function poemCard(x) { return `<button class="result-card poem-result" data-action="detail-poem" data-id="${x.id}"><span class="reason">${e(x.collection)}</span><h3>${e(x.title)}</h3><div class="poem-credit">〔${e(x.dynasty)}〕${e(x.author)}</div><div class="excerpt">${e((x.paragraphs[0] || '').slice(0,45))}</div><p>读原文，品诗意 ${icon('arrow')}</p></button>`; }
@@ -59,12 +63,34 @@ function favoritesPage() {
  const items = favorites.map(x=>x.type==='idiom'?{type:x.type,item:library.idiomMap.get(x.id)}:{type:x.type,item:library.poems.find(p=>p.id===x.id)}).filter(x=>x.item);
  return intro('把喜欢的 · 留在身边','我的摘抄','读过的好词好句，值得再相逢。收藏保存在当前浏览器，也可导出备份。')+`<div class="collection-tools"><button class="button" data-action="export">导出摘抄</button><button class="button" data-action="import">导入摘抄</button></div>`+(items.length?`<div class="results-meta">共收藏 ${items.length} 条</div><div class="result-grid">${items.map(x=>x.type==='idiom'?idiomCard(x.item,'我的摘抄'):poemCard(x.item)).join('')}</div>`:empty('摘抄本，等你落笔','在成语或诗词详情中点击「收藏」，把喜欢的文字留在这里。'));
 }
-function aboutPage() { return intro('一间小书房 · 一份长久的热爱','关于墨语','寻词、读诗、游戏，让文字回到日常。')+`<article class="about-content"><h2>字里有乾坤</h2><p>墨语将成语辞典、按意寻词、诗词阅读、成语接龙与飞花令放进同一间书房。无需注册，收藏与对局保存在当前浏览器。双人模式指两人在同一台设备上轮流作答。</p><h2>有来处，也有边界</h2><p>成语词库收录 ${fmt(library.idioms.length)} 则，来自 <a href="https://github.com/pwxcoo/chinese-xinhua" target="_blank" rel="noopener noreferrer">chinese-xinhua</a>；诗词收录 ${fmt(library.poems.length)} 首，选自 <a href="https://github.com/chinese-poetry/chinese-poetry" target="_blank" rel="noopener noreferrer">chinese-poetry</a> 的《唐诗三百首》《宋词三百首》《千家诗》和「水墨唐诗」。保留上游 MIT 许可证。部分诗词提供上游导读；未提供的内容不会自动编造。</p><p>开源整理的文本可能存在错字、异文或来源缺失。用于学习时可参考原典核对。飞花令按本地收录文本判定，不代表收录了全部古诗词；标点、空格不影响核验，暂不自动等同所有异体字与异文。</p><h2>按意寻词，如何寻？</h2><p>在释义和例句中做中文词组检索，并补充常见口语描述。它适合「突然明白」「做了多余的事反而坏事」这类描述；结果以相关程度排序，不调用在线大模型。描述越具体，越容易找到合适的成语。</p><h2>一字为令，六种雅趣</h2><p>单字令：含指定字。双字令：同一句或一联含两个字。任选字令：含指定字组中的任意字。定位令：指定字出现在第几字。诗句接龙：首字接上句尾字。主题字令：以四季、山水、花鸟等字组为令。所有玩法可选单人练习或本机双人轮流，也可为每回合设定倒计时。</p><p>静态网站使用本地数据文件，无账号、无服务端、无 API 密钥。清理浏览器数据会删除收藏与对局，建议定期导出摘抄。</p></article>`; }
+function aboutPage() { return intro('一间小书房 · 一份长久的热爱','关于墨语','寻词、读诗、游戏，让文字回到日常。')+`<article class="about-content"><h2>字里有乾坤</h2><p>墨语将成语辞典、按意寻词、诗词阅读、成语接龙、飞花令与七种猜词玩法放进同一间书房。无需注册，收藏与对局保存在当前浏览器。双人模式指两人在同一台设备上轮流作答。</p><h2>有来处，也有边界</h2><p>成语词库收录 ${fmt(library.idioms.length)} 则，来自 <a href="https://github.com/pwxcoo/chinese-xinhua" target="_blank" rel="noopener noreferrer">chinese-xinhua</a>；诗词收录 ${fmt(library.poems.length)} 首，选自 <a href="https://github.com/chinese-poetry/chinese-poetry" target="_blank" rel="noopener noreferrer">chinese-poetry</a> 的《唐诗三百首》《宋词三百首》《千家诗》和「水墨唐诗」。保留上游 MIT 许可证。部分诗词提供上游导读；未提供的内容不会自动编造。</p><p>开源整理的文本可能存在错字、异文或来源缺失。用于学习时可参考原典核对。飞花令按本地收录文本判定，不代表收录了全部古诗词；标点、空格不影响核验，暂不自动等同所有异体字与异文。</p><h2>字词游乐场</h2><p>线索猜成语、汉兜拼音、词影笔画、Emoji 成语、Wordle、数迹与 Math 等式均支持每日题和随机练习。玩法参考 <a href="https://yuukabot.yunmengdu.cn/function/" target="_blank" rel="noopener noreferrer">幽幽子 bot 公开文档</a>，在本站独立实现。英文词表来自 dwyl/english-words（Unlicense）；笔画来自 hanzi-writer-data / Make Me a Hanzi，原字形版权归 Arphic，数据与转换结果按 <a href="./licenses/ARPHICPL.TXT" target="_blank" rel="noopener noreferrer">ARPHIC Public License</a> 分发，按原样提供、不附担保。转换说明见仓库 data/SOURCES.md。</p><h2>按意寻词，如何寻？</h2><p>在释义和例句中做中文词组检索，并补充常见口语描述。它适合「突然明白」「做了多余的事反而坏事」这类描述；结果以相关程度排序，不调用在线大模型。描述越具体，越容易找到合适的成语。</p><h2>一字为令，六种雅趣</h2><p>单字令：含指定字。双字令：同一句或一联含两个字。任选字令：含指定字组中的任意字。定位令：指定字出现在第几字。诗句接龙：首字接上句尾字。主题字令：以四季、山水、花鸟等字组为令。所有玩法可选单人练习、人机对战或本机双人轮流，也可为每回合设定倒计时。</p><p>静态网站使用本地数据文件，无账号、无服务端、无 API 密钥。清理浏览器数据会删除收藏与对局，建议定期导出摘抄。</p></article>`; }
 function gameSettings(kind) {
  const chain = kind==='chain';
  const current = game?.kind===kind ? game.config : {};
  const options = (xs,value)=>xs.map(([v,t])=>`<option value="${v}" ${String(value)===String(v)?'selected':''}>${t}</option>`).join('');
- return `<form id="settings-form" class="panel settings" data-kind="${kind}"><h2>设一局雅趣</h2><div><label for="game-mode">${chain?'接龙规则':'飞花令式'}</label><select id="game-mode" name="mode">${options(chain?[['char','同字接龙'],['sound','同音接龙 · 不计声调']]:[['char','单字令'],['both','双字令 · 同时包含'],['either','任选字令'],['position','定位令'],['chain','诗句接龙'],['theme','主题字令']],current.mode||'char')}</select></div><div><label for="game-players">对局方式</label><select id="game-players" name="players">${options(chain?[['solo','单人练习'],['bot','人机对弈']]:[['solo','单人练习'],['duo','双人轮流 · 本机']],current.players||'solo')}</select></div><div><label for="game-keyword">${chain?'起始成语':'令字 / 字组'}</label><input id="game-keyword" name="keyword" maxlength="20" value="${e(current.keyword||(chain?'一心一意':'花'))}" placeholder="${chain?'如：一心一意':'如：花、花月、春夏秋冬'}" required></div>${chain?'':`<div><label for="game-position">定位令字位</label><select id="game-position" name="position" ${current.mode==='position'?'':'disabled'}>${options(Array.from({length:7},(_,i)=>[i+1,`第 ${i+1} 个字`]),current.position||1)}</select></div>`}<div><label for="game-seconds">每回合时间</label><select id="game-seconds" name="seconds">${options([['0','不限时'],['30','30 秒'],['60','60 秒'],['120','120 秒']],current.seconds||'0')}</select></div><button type="submit" class="button primary">${game?.kind===kind?'重新开一局':'开始这一局'} ${icon('arrow')}</button><div class="rules-note">${chain?'四字成语首尾相接，每局不能重复。人机会自动接下一词；提示可查看候选成语。':'输入完整的一句或一联，忽略标点。双字令请输入两个不同汉字；主题字令可输入「春夏秋冬」「山水云月」等。提示会标注出处。'}<br>改好设置后，点击按钮开启新局。</div></form>`;
+ return `<form id="settings-form" class="panel settings" data-kind="${kind}"><h2>设一局雅趣</h2><div><label for="game-mode">${chain?'接龙规则':'飞花令式'}</label><select id="game-mode" name="mode">${options(chain?[['char','同字接龙'],['sound','同音接龙 · 不计声调']]:[['char','单字令'],['both','双字令 · 同时包含'],['either','任选字令'],['position','定位令'],['chain','诗句接龙'],['theme','主题字令']],current.mode||'char')}</select></div><div><label for="game-players">对局方式</label><select id="game-players" name="players">${options(chain?[['solo','单人练习'],['bot','人机对弈']]:[['solo','单人练习'],['bot','人机对战 · 墨友'],['duo','双人轮流 · 本机']],current.players||'solo')}</select></div><div><label for="game-keyword">${chain?'起始成语':'令字 / 字组'}</label><input id="game-keyword" name="keyword" maxlength="20" value="${e(current.keyword||(chain?'一心一意':'花'))}" placeholder="${chain?'如：一心一意':'如：花、花月、春夏秋冬'}" required></div>${chain?'':`<div><label for="game-position">定位令字位</label><select id="game-position" name="position" ${current.mode==='position'?'':'disabled'}>${options(Array.from({length:7},(_,i)=>[i+1,`第 ${i+1} 个字`]),current.position||1)}</select></div>`}<div><label for="game-seconds">每回合时间</label><select id="game-seconds" name="seconds">${options([['0','不限时'],['30','30 秒'],['60','60 秒'],['120','120 秒']],current.seconds||'0')}</select></div><button type="submit" class="button primary">${game?.kind===kind?'重新开一局':'开始这一局'} ${icon('arrow')}</button><div class="rules-note">${chain?'四字成语首尾相接，每局不能重复。人机会自动接下一词；提示可查看候选成语。':'输入完整的一句或一联，忽略标点。人机对战时，你先吟，墨友从词库中接一句，双方不能重复。双字令请输入两个不同汉字；主题字令可输入「春夏秋冬」等。'}<br>改好设置后，点击按钮开启新局。</div></form>`;
+}
+function sessionSummary(session) {
+ if(session.kind==='guess')return `已猜 ${session.history.length} / ${session.max} 次`;
+ const unit = session.kind === 'chain' ? '词' : '句';
+ if (session.config.players === 'bot') {
+  return `你 ${session.history.filter(x=>x.role==='你').length} ${unit} · 墨友 ${session.history.filter(x=>x.role==='墨友').length} ${unit}`;
+ }
+ if (session.config.players === 'duo') {
+  return `诗友甲 ${session.history.filter(x=>x.role==='诗友甲').length} ${unit} · 诗友乙 ${session.history.filter(x=>x.role==='诗友乙').length} ${unit}`;
+ }
+ return `答对 ${session.kind==='chain'?session.history.filter(x=>x.role==='你').length:session.history.length} ${unit}`;
+}
+function sessionRule(session) {
+ const {kind, config} = session;
+ if(kind==='guess')return `${puzzleModes[config.mode].name} · ${session.dailyKey?'今日一题':'随机练习'} · ${config.difficulty==='hard'?'困难':'普通'}`;
+ const name = kind==='chain' ? (config.mode==='sound'?'同音接龙':'同字接龙') : ruleNames[config.mode] || '飞花令';
+ return `${name} · ${config.keyword}${config.mode==='position'?` · 第 ${config.position} 字`:''} · ${Number(config.seconds)>0?`${config.seconds} 秒 / 回合`:'不限时'}`;
+}
+function renderMoves(session, reverse = true) {
+ const chain = session.kind==='chain';
+ const moves = reverse ? [...session.history].reverse() : session.history;
+ return moves.map((x,i)=>`<div class="log-row"><span class="log-number">${String(reverse?session.history.length-i:i+1).padStart(2,'0')}</span><div class="log-content"><button class="text-button word" data-action="${chain?'detail-idiom':'detail-poem'}" data-id="${e(chain?x.text:x.poemId)}">${e(x.text)}</button><small>${chain?e((library.idiomMap.get(x.text)?.explanation||'').slice(0,65)):e(x.credit || '')}</small></div><span class="log-role ${x.role==='墨友'?'bot-role':''}">${e(x.role)}</span></div>`).join('');
 }
 function gamePage(kind) {
  const chain = kind==='chain', active = game?.kind===kind;
@@ -72,39 +98,109 @@ function gamePage(kind) {
  if (!active) board = `<div class="game-prompt" style="padding-top:65px"><div class="game-icon" style="margin:0 auto 25px">${icon(chain?'link':'flower')}</div><h2>${chain?'妙语连珠，从一词开始。':'拈字为令，飞花入诗。'}</h2><p>先设好规则，再开始这一局。</p></div>`;
  else {
    const last = chain ? library.idiomMap.get(game.history.at(-1).text) : null;
-   const who = game.config.players==='duo'?`诗友${game.history.length%2===0?'甲':'乙'}作答`:chain&&game.config.players==='bot'?'轮到你了':'你的回合';
+   const who = game.config.players==='duo'?`诗友${game.history.length%2===0?'甲':'乙'}作答`:game.config.players==='bot'?'轮到你了':'你的回合';
    const prompt = chain?last.word:game.rule.mode==='chain'?(game.rule.expected||game.rule.keyword):game.rule.keyword;
    const explanation = chain?(game.config.mode==='sound'?`接一个首字与「${Array.from(last.word).at(-1)}」同音的成语（不计声调）`:`接一个以「${Array.from(last.word).at(-1)}」开头的成语`):ruleDescription(game.rule);
-   board = `<div class="board-top"><span>${game.ended?'本局已收卷':who} · ${chain?'已接':'已答'} ${chain?game.history.length-1:game.history.length} ${chain?'词':'句'}</span><span class="timer" id="timer">${timerText()}</span></div><div class="game-prompt"><div class="label">${chain?'上一词':'本局令字'}</div><div class="big-word">${e(prompt)}</div><p>${e(explanation)}</p></div>${game.ended?`<div class="round-result">${e(game.ended)}<br>本局答对 ${chain?game.history.filter(x=>x.role==='你').length:game.history.length} ${chain?'词':'句'}，使用提示 ${game.hints||0} 次。继续阅读下面的记录，或重新开一局。</div>`:`<form id="answer-form" class="answer-form"><input name="answer" id="answer-input" maxlength="100" autocomplete="off" aria-label="${chain?'输入成语':'输入诗句'}" placeholder="${chain?'想到了，就接上吧…':'想一句诗，写在这里…'}" required><button class="button sage" type="submit">${chain?'接上':'吟一句'} ${icon('arrow')}</button></form><div class="feedback" id="feedback" role="status" aria-live="polite"></div><div class="game-tools"><button class="text-button" data-action="hint">${icon('spark')} 借一点灵感</button><button class="text-button" data-action="end-game">收卷，结束本局</button></div><div id="hint"></div>`}<div class="game-log">${[...game.history].reverse().map((x,i)=>`<div class="log-row"><span class="log-number">${String(game.history.length-i).padStart(2,'0')}</span><div class="log-content"><button class="text-button word" data-action="${chain?'detail-idiom':'detail-poem'}" data-id="${e(chain?x.text:x.poemId)}">${e(x.text)}</button><small>${chain?e((library.idiomMap.get(x.text)?.explanation||'').slice(0,65)):e(x.credit)}</small></div><span class="log-role">${e(x.role)}</span></div>`).join('')}${!game.history.length?'<p style="text-align:center;padding:20px 0">第一句诗，等你来吟。</p>':''}</div>`;
+   board = `<div class="board-top"><span>${game.ended?'本局已收卷':who} · ${playerNames[game.config.players] || '文字雅集'}</span><span class="timer" id="timer">${timerText()}</span></div><div class="match-score">${e(sessionSummary(game))}</div><div class="game-prompt"><div class="label">${chain?'上一词':'本局令字'}</div><div class="big-word">${e(prompt)}</div><p>${e(explanation)}</p></div>${game.ended?`<div class="round-result"><strong>${e(outcomeNames[game.outcome] || '本局已结束')}</strong><br>${e(game.ended)}<br>${e(sessionSummary(game))}，使用提示 ${game.hints||0} 次。<br>本局已收入对战历史，可以随时回看。</div>`:`<form id="answer-form" class="answer-form"><input name="answer" id="answer-input" maxlength="100" autocomplete="off" aria-label="${chain?'输入成语':'输入诗句'}" placeholder="${chain?'想到了，就接上吧…':'想一句诗，写在这里…'}" required><button class="button sage" type="submit">${chain?'接上':'吟一句'} ${icon('arrow')}</button></form><div class="feedback" id="feedback" role="status" aria-live="polite"></div><div class="game-tools"><button class="text-button" data-action="hint">${icon('spark')} 借一点灵感</button><button class="text-button" data-action="end-game">收卷，结束本局</button></div><div id="hint"></div>`}<div class="game-log">${renderMoves(game)}${!game.history.length?'<p style="text-align:center;padding:20px 0">第一句诗，等你来吟。</p>':''}</div>`;
  }
- return intro(chain?'一词接一词 · 文思不打烊':'古有曲水流觞 · 今有飞花入诗',chain?'成语接龙':'飞花令',chain?'在首尾之间，遇见你意想不到的词语。':'一字为令，一句相逢。来赴一场诗词的雅集。')+`<div class="game-layout"><section class="panel game-board">${board}</section>${gameSettings(kind)}</div>`;
+ const count = matchHistory.filter(x=>x.kind===kind).length;
+ return intro(chain?'一词接一词 · 文思不打烊':'古有曲水流觞 · 今有飞花入诗',chain?'成语接龙':'飞花令',chain?'在首尾之间，遇见你意想不到的词语。':'一字为令，一句相逢。和墨友对一局，或邀朋友来一场诗词雅集。')+`<div class="game-page-actions"><a class="button" href="#history?kind=${kind}">${icon('clock')} 对战历史${count?` · ${count}`:''}</a><span>每局收卷后自动保存</span></div><div class="game-layout"><section class="panel game-board">${board}</section>${gameSettings(kind)}</div>`;
+}
+function outcomeLabel(session){return session.kind==='guess' && ['win','loss'].includes(session.outcome)?(session.outcome==='win'?'猜中了':'未猜中'):outcomeNames[session.outcome] || '已结束';}
+function sessionTitle(session){return session.kind==='guess'?puzzleModes[session.config.mode].name:session.kind==='chain'?'成语接龙':'飞花令';}
+function historyPage() {
+ const kind = new URLSearchParams(location.hash.split('?')[1] || '').get('kind') || '';
+ const records = matchHistory.filter(x=>!kind || x.kind===kind);
+ const active = [game,puzzle].filter(x=>x&&!x.ended&&(!kind||x.kind===kind));
+ const date = value => value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '时间未记录';
+ function card(session, running=false) {
+  return `<button class="history-card" data-action="${running?'resume-game':'view-match'}" data-id="${e(session.id)}"><div class="history-card-top"><span class="card-kicker">${icon(session.kind==='guess'?'spark':session.kind==='chain'?'link':'flower')} ${e(sessionTitle(session))} · ${e(playerNames[session.config.players] || '文字雅集')}</span><span class="match-outcome ${session.outcome==='win'?'is-win':''}">${running?'进行中':e(outcomeLabel(session))}</span></div><h3>${e(sessionRule(session))}</h3><p>${e(sessionSummary(session))} · 提示 ${Number(session.hints)||0} 次</p><div class="history-card-bottom"><time>${e(date(session.startedAt))}</time><span>${running?'继续这一局':'回看完整对局'} ↗</span></div></button>`;
+ }
+ return intro('一局一相逢 · 字句留余香','对战历史','保存最近 50 局的规则、结果与完整过程，记录留在当前浏览器。')+`<div class="filter-row">${[['','全部'],['feihua','飞花令'],['chain','成语接龙'],['guess','猜词游戏']].map(([value,label])=>`<button class="chip ${kind===value?'active':''}" data-action="history-filter" data-kind="${value}">${label}</button>`).join('')}</div>${active.length?`<div class="history-list">${active.map(x=>card(x,true)).join('')}</div>`:''}<div class="results-meta"><span>已收卷 ${records.length} 局</span><span>按结束时间倒序</span></div>${records.length?`<div class="history-list">${records.map(x=>card(x)).join('')}</div>`:empty('上一局，值得记下来','结束、超时或重新开局时，这一局会自动收入历史。')}`;
+}
+function showMatch(id) {
+ const session = matchHistory.find(x=>x.id===id); if(!session)return;
+ document.querySelector('#detail-content').innerHTML=`<article class="detail-inner"><button class="close-dialog" data-action="close" aria-label="关闭详情">${icon('close')}</button><div class="eyebrow">对战回顾 · ${e(playerNames[session.config.players] || '文字雅集')}</div><h2>${e(sessionTitle(session))}</h2><p class="history-rule">${e(sessionRule(session))}</p><div class="round-result"><strong>${e(outcomeLabel(session))}</strong><br>${e(session.ended)}<br>${e(sessionSummary(session))} · 使用提示 ${Number(session.hints)||0} 次</div><div class="detail-section"><h3>完整对局 · 按作答顺序</h3><div class="replay-log">${session.kind==='guess'?`<p>答案：<strong>${e(session.answer.toUpperCase())}</strong></p><div class="guess-grid">${puzzleMoves(session,library) || '<p>本局没有提交猜测。</p>'}</div>`:renderMoves(session,false) || '<p>本局尚未作答。</p>'}</div></div><div class="detail-actions"><button class="button primary" data-action="rematch" data-id="${e(session.id)}">按原规则再来一局 ${icon('arrow')}</button><button class="button" data-action="close">返回历史</button></div></article>`;
+ if(!dialog.open)dialog.showModal();
+}
+function rematch(id) {
+ const session = matchHistory.find(x=>x.id===id); if(!session)return;
+ dialog.close();
+ if(session.kind==='guess'){history.replaceState(null,'',`#play?mode=${session.config.mode}`);ensureArcade().then(()=>{render();beginPuzzle(session.config.mode,session.config);}).catch(()=>toast('游戏词库暂未加载，请稍后重试。'));return;}
+ history.replaceState(null,'',`#${session.kind}`);render();
+ const form=document.querySelector('#settings-form');
+ for(const [name,value] of Object.entries(session.config))if(form.elements.namedItem(name))form.elements.namedItem(name).value=String(value);
+ const position=form.elements.namedItem('position');if(position)position.disabled=session.config.mode!=='position';
+ startGame(form);
 }
 function render() {
  if (!library) return;
  const route = currentRoute(); page=route.page; query=route.query;
  document.title = `${page==='home'?'字里有乾坤':pageNames[page]} · 墨语`;
  document.querySelector('#breadcrumb').textContent=`书房 / ${pageNames[page]}`;
- document.querySelectorAll('[data-page]').forEach(a=>{a.classList.toggle('active',a.dataset.page===page); if(a.dataset.page===page) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');});
- app.innerHTML = page==='home'?home():['idioms','reverse','poems'].includes(page)?searchPage():page==='favorites'?favoritesPage():page==='about'?aboutPage():gamePage(page);
+ document.querySelectorAll('[data-page]').forEach(a=>{a.classList.toggle('active',(a.dataset.page===page||(a.dataset.page==='arcade'&&page==='play'))); if((a.dataset.page===page||(a.dataset.page==='arcade'&&page==='play'))) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');});
+ if(['arcade','play'].includes(page)){
+  if(!arcadeAssets){app.innerHTML=empty(arcadeError?'游戏词卷暂未展开':'正在准备游戏词卷…',arcadeError?'点击下方重试加载。':'首次进入会加载字母词表与汉字笔画。')+(arcadeError?'<button class="button" data-action="retry-arcade">重新加载</button>':'');if(!arcadeLoading&&!arcadeError)ensureArcade().then(render).catch(render);return;}
+  const mode=new URLSearchParams(location.hash.split('?')[1]||'').get('mode');
+  app.innerHTML=page==='play'&&Object.hasOwn(puzzleModes,mode)?puzzleView(mode,puzzle,library,arcadeAssets,icon):arcadeHome(arcadeAssets,icon,puzzle);return;
+ }
+ app.innerHTML = page==='home'?home():['idioms','reverse','poems'].includes(page)?searchPage():page==='favorites'?favoritesPage():page==='about'?aboutPage():page==='history'?historyPage():gamePage(page);
+}
+async function ensureArcade(){
+ if(arcadeAssets)return arcadeAssets;
+ if(arcadeLoading)return arcadeLoading;
+ arcadeError=null;
+ arcadeLoading=Promise.all(['arcade','strokes'].map(async name=>{const res=await fetch(new URL(`../data/${name}.json`,import.meta.url));if(!res.ok)throw new Error(`HTTP ${res.status}`);return res.json();})).then(([data,strokes])=>{
+  arcadeAssets={...data,strokes};
+  if(puzzle?.config.mode==='ciying'&&!Array.from(puzzle.answer).every(c=>strokes[c]?.p))puzzle=null;
+  return arcadeAssets;
+ }).catch(error=>{arcadeError=error;throw error;}).finally(()=>{arcadeLoading=null;});
+ return arcadeLoading;
+}
+function persistPuzzle(){
+ storage.set('puzzle',puzzle);
+ if(puzzle?.dailyKey){dailyPuzzles[puzzle.dailyKey]=puzzle;dailyPuzzles=Object.fromEntries(Object.entries(dailyPuzzles).sort(([a],[b])=>Number(b.split(':')[0])-Number(a.split(':')[0])).slice(0,300));storage.set('daily-puzzles',dailyPuzzles);}
+ const records=archiveSession(matchHistory,puzzle);
+ if(records!==matchHistory){matchHistory=records;storage.set('game-history',matchHistory);}
+}
+function beginPuzzle(mode,config){
+ if(!arcadeAssets)return;
+ let next=createPuzzle(mode,config,library,arcadeAssets);
+ if(next.dailyKey){const previous=dailyPuzzles[next.dailyKey]||matchHistory.find(x=>x.dailyKey===next.dailyKey);if(previous)next=previous;}
+ if(puzzle&&!puzzle.ended&&puzzle.id!==next.id){
+  if(puzzle.dailyKey)persistPuzzle();
+  else{puzzle=finishSession(puzzle,'换了一道新题，本局收卷。','restarted');persistPuzzle();}
+ }
+ puzzle=next;persistPuzzle();render();document.querySelector('#puzzle-input')?.focus();
+}
+function answerPuzzle(form){
+ if(!puzzle||puzzle.ended)return;
+ const result=guessPuzzle(puzzle,new FormData(form).get('answer'),library,arcadeAssets);
+ if(result.error){const box=document.querySelector('#puzzle-feedback');if(box)box.textContent=result.error;return;}
+ puzzle=result.session;persistPuzzle();render();document.querySelector('#puzzle-input')?.focus();
 }
 function setFeedback(text, good=false) { const box=document.querySelector('#feedback'); if(box){box.textContent=text;box.classList.toggle('good',good);}else toast(text); }
-function persistGame() { storage.set('game',game); }
+function persistGame() {
+ storage.set('game',game);
+ const records=archiveSession(matchHistory,game);
+ if(records!==matchHistory){matchHistory=records;storage.set('game-history',matchHistory);}
+}
 function timerText() { if(game?.ended) return '已结束'; if(!game?.deadline) return '不限时'; return `${Math.max(0,Math.ceil((game.deadline-Date.now())/1000))} 秒`; }
-function resetDeadline() { game.deadline = Number(game.config.seconds)>0?Date.now()+Number(game.config.seconds)*1000:null; }
+function resetDeadline() { game.deadline = !game.ended && Number(game.config.seconds)>0?Date.now()+Number(game.config.seconds)*1000:null; }
 function expireGame() {
- if(game && !game.ended && game.deadline && Date.now()>=game.deadline) {
-  game.ended=game.config.players==='duo'?`时间到，诗友${game.history.length%2===0?'甲':'乙'}本回合未能作答。`:'时间到，这一局先收卷。';persistGame();if(page===game.kind)render();return true;
- }
+ const expired=expireSession(game);
+ if(expired!==game){game=expired;persistGame();if(page===game.kind || page==='history')render();}
  return Boolean(game?.ended);
 }
 function startGame(form) {
  const config=Object.fromEntries(new FormData(form)); config.keyword=clean(config.keyword);
  const kind=form.dataset.kind;
+ let next;
  if(kind==='chain') {
   const item=library.idiomMap.get(config.keyword);
   if(!item || Array.from(item.word).length!==4) return toast('起始词需是词库收录的四字成语。');
   if(!library.chainCandidates(item,config.mode,[item.word]).length) return toast('这个成语没有可接的词，换个起始词吧。');
-  game={kind,config,history:[{text:item.word,role:'起始'}],hints:0};
+  next=createSession(kind,config,[{text:item.word,role:'起始'}]);
  } else {
   const chars=[...new Set(Array.from(config.keyword))];
   if(!/^[\p{Script=Han}]+$/u.test(config.keyword)) return toast('令字请输入汉字。');
@@ -113,9 +209,10 @@ function startGame(form) {
   if(chars.length>8) return toast('字组最多设置 8 个不同汉字。');
   const rule={mode:config.mode,keyword:chars.join(''),position:Number(config.position)||1};
   if(!library.poemHints(rule).length) return toast('当前词库暂无符合这组规则的诗句，请换个令字或字位。');
-  game={kind,config,rule,history:[],hints:0};
+  next=createSession(kind,config,[],rule);
  }
- resetDeadline();persistGame();render();document.querySelector('#answer-input')?.focus();
+ if(game&&!game.ended){game=finishSession(game,'另开了一局，本局已收卷。','restarted');persistGame();}
+ game=next;persistGame();render();document.querySelector('#answer-input')?.focus();
 }
 function answerGame(form) {
  if(!game || expireGame()) return;
@@ -126,21 +223,18 @@ function answerGame(form) {
   if(result.error)return setFeedback(result.error);
   game.history.push({text:result.item.word,role:'你'});
   const candidates=library.chainCandidates(result.item,game.config.mode,game.history.map(x=>x.text));
-  if(!candidates.length) game.ended='妙哉！词库中已无可接的成语。';
+  if(!candidates.length) game=finishSession(game,'妙哉！词库中已无可接的成语。',game.config.players==='bot'?'win':'complete');
   else if(game.config.players==='bot') {
    const picked=candidates.find(x=>library.chainCandidates(x,game.config.mode,[...used,result.item.word,x.word]).length>0)||candidates[0];
    game.history.push({text:picked.word,role:'墨友'});
-   if(!library.chainCandidates(picked,game.config.mode,game.history.map(x=>x.text)).length)game.ended='墨友接出了词库中的最后一词，本局结束。';
+   if(!library.chainCandidates(picked,game.config.mode,game.history.map(x=>x.text)).length)game=finishSession(game,'墨友接出了词库中的最后一词，本局结束。','loss');
   }
  } else {
-  const result=library.validatePoem(input,game.rule,game.history.map(x=>x.text));
+  const result=playPoemTurn(library,game,input);
   if(result.error)return setFeedback(result.error);
-  const {text,poem}=result.record;
-  game.history.push({text,poemId:poem.id,credit:`〔${poem.dynasty}〕${poem.author}《${poem.title}》`,role:game.config.players==='duo'?(game.history.length%2===0?'诗友甲':'诗友乙'):'你'});
-  if(game.rule.mode==='chain')game.rule.expected=Array.from(text).at(-1);
-  if(!library.poemHints(game.rule,game.history.map(x=>x.text)).length)game.ended='词库中已无符合条件的新诗句，恭喜你完成这一局。';
+  game=result.session;
  }
- resetDeadline();persistGame();render();setFeedback('接得好，文思继续！',true);document.querySelector('#answer-input')?.focus();
+ resetDeadline();persistGame();render();if(!game.ended)setFeedback(game.config.players==='bot'?'墨友已接上，轮到你了！':'接得好，文思继续！',true);document.querySelector('#answer-input')?.focus();
 }
 function showHint() {
  if(!game||expireGame())return;
@@ -193,16 +287,23 @@ document.addEventListener('click',ev=>{
   case 'copy':copyDetail();break;
   case 'dynasty':dynasty=el.dataset.value;render();break;
   case 'hint':showHint();break;
-  case 'end-game':if(game&&!game.ended){game.ended='本局已收卷，愿你下次再赴雅集。';persistGame();render();}break;
+  case 'end-game':if(game&&!expireGame()){game=finishSession(game,'本局已主动收卷，愿你下次再赴雅集。','stopped');persistGame();render();}break;
+  case 'history-filter':location.hash='history'+(el.dataset.kind?`?kind=${el.dataset.kind}`:'');break;
+  case 'view-match':showMatch(id);break;
+  case 'resume-game':if(puzzle?.id===id)location.hash=`play?mode=${puzzle.config.mode}`;else if(game)navigate(game.kind);break;
+  case 'retry-arcade':arcadeError=null;render();break;
+  case 'puzzle-hint':if(puzzle&&!puzzle.ended){const next=revealPuzzle(puzzle,library,arcadeAssets);if(next===puzzle)toast('所有提示都已展开。');puzzle=next;persistPuzzle();render();}break;
+  case 'puzzle-giveup':if(puzzle&&!puzzle.ended){puzzle=finishSession(puzzle,'本局已收卷，看看答案与猜测过程。','stopped');persistPuzzle();render();}break;
+  case 'rematch':rematch(id);break;
   case 'export':exportFavorites();break;
   case 'import':importFavorites();break;
  }
 });
 document.addEventListener('change', ev=>{if(ev.target.id==='game-mode'){const position=document.querySelector('#game-position');if(position)position.disabled=ev.target.value!=='position';}});
 document.addEventListener('submit',ev=>{
- const form=ev.target;if(!['search-form','settings-form','answer-form'].includes(form.id))return;ev.preventDefault();
+ const form=ev.target;if(!['search-form','settings-form','answer-form','puzzle-settings','puzzle-answer-form'].includes(form.id))return;ev.preventDefault();
  if(form.id==='search-form'){const q=new FormData(form).get('q').trim();if(!q)return toast('先写下想找的文字吧。');navigate(form.dataset.tab,q);if(currentRoute().page===page&&currentRoute().query===q)render();}
- else if(form.id==='settings-form')startGame(form);else answerGame(form);
+ else if(form.id==='settings-form')startGame(form);else if(form.id==='puzzle-settings')beginPuzzle(form.dataset.mode,Object.fromEntries(new FormData(form)));else if(form.id==='puzzle-answer-form')answerPuzzle(form);else answerGame(form);
 });
 dialog.addEventListener('click',ev=>{if(ev.target===dialog){const r=dialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)dialog.close();}});
 window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();render();window.scrollTo({top:0});});
@@ -217,8 +318,14 @@ async function init(){
   library=new Library(idioms,poems);
   const restored=storage.get('favorites',[]);
   favorites=Array.isArray(restored)?restored.filter(x=>x&&typeof x.id==='string'&&['idiom','poem'].includes(x.type)):[];
-  const old=storage.get('game',null);
-  if(old&&['chain','feihua'].includes(old.kind)&&old.config&&Array.isArray(old.history)&&old.history.every(x=>x&&typeof x.text==='string')&&(old.kind==='chain'?old.history.length&&old.history.every(x=>library.idiomMap.has(x.text)):old.rule&&old.history.every(x=>library.poems.some(p=>p.id===x.poemId))))game=old;
+  const records=storage.get('game-history',[]);
+  matchHistory=Array.isArray(records)?records.map(x=>restoreSession(x,library)).filter(x=>x?.ended).slice(0,50):[];
+  game=restoreSession(storage.get('game',null),library);if(game?.kind==='guess')game=null;
+  if(game)persistGame();
+  puzzle=restoreSession(storage.get('puzzle',null),library);if(puzzle?.kind!=='guess')puzzle=null;
+  const daily=storage.get('daily-puzzles',{});
+  dailyPuzzles=daily&&typeof daily==='object'?Object.fromEntries(Object.entries(daily).map(([key,value])=>[key,restoreSession(value,library)]).filter(([key,value])=>value?.kind==='guess'&&value.dailyKey===key)):{};
+  if(puzzle)persistPuzzle();
   document.querySelector('#load-status').textContent='词卷已备，随时可读';expireGame();render();
  }catch(err){document.querySelector('#load-status').textContent='词卷暂未加载';app.innerHTML=empty('词卷还未展开','请检查网络后刷新页面。本地运行时，请通过 README 中的 HTTP 服务打开。')+'<p style="text-align:center;margin-top:25px"><button class="button" id="retry-load">重新加载</button></p>';document.querySelector('#retry-load').onclick=init;console.error(err);}
 }
