@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f8f6ef">
+  <meta name="description" content="墨语，一间随身的文字书房。查成语、按意思找成语、品读诗词，来一局成语接龙或飞花令。">
+  <title>墨语 · 字里有乾坤</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#home" aria-label="墨语首页"><span class="seal">墨</span><span>墨语<small>MO YU</small></span></a>
+    <div class="nav-label">一间文字书房</div>
+    <nav aria-label="主导航">
+      <a href="#home" data-page="home"><span data-icon="home"></span>书房首页</a>
+      <div class="nav-label">寻 字 · 觅 句</div>
+      <a href="#idioms" data-page="idioms"><span data-icon="book"></span>成语辞典<span class="nav-dot"></span></a>
+      <a href="#reverse" data-page="reverse"><span data-icon="spark"></span>按意寻词</a>
+      <a href="#poems" data-page="poems"><span data-icon="scroll"></span>诗词雅集</a>
+      <div class="nav-label">以 文 · 会 友</div>
+      <a href="#chain" data-page="chain"><span data-icon="link"></span>成语接龙</a>
+      <a href="#feihua" data-page="feihua"><span data-icon="flower"></span>飞花令<span class="new-tag">雅趣</span></a>
+      <div class="nav-divider"></div>
+      <a href="#favorites" data-page="favorites"><span data-icon="bookmark"></span>我的摘抄</a>
+    </nav>
+    <div class="sidebar-bottom"><span class="little-flower">✳</span><p>一字一句，皆有来处。<br>一朝一夕，自有所得。</p><a href="#about">关于墨语 <span>↗</span></a></div>
+  </aside>
+  <div class="main-wrap">
+    <header class="topbar"><span id="breadcrumb">书房 / 首页</span><div><span class="status-dot"></span><span id="load-status">正在展卷…</span><button class="icon-button" id="focus-search" aria-label="搜索" title="搜索（/）"></button><a href="#favorites" aria-label="我的摘抄" class="icon-button" data-icon="bookmark"></a></div></header>
+    <main id="app" tabindex="-1"><div class="loading"><span class="seal">墨</span><p>正在展卷，稍候片刻…</p></div></main>
+    <footer><span>墨语 <i>·</i> 字里有乾坤</span><span>让古老的文字，在今天相遇。 <a href="#about">数据与致谢 ↗</a></span></footer>
+  </div>
+  <dialog id="detail"><div id="detail-content"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

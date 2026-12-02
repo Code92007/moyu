@@ -1,0 +1,13 @@
+{
+  "name": "mo-yu",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "墨语：成语、诗词与文字游戏",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
